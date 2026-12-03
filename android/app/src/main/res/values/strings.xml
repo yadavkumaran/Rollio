@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Rollio</string>
+    <string name="title_activity_main">Rollio</string>
+    <string name="package_name">com.rollio.attendance</string>
+    <string name="custom_url_scheme">com.rollio.attendance</string>
+</resources>

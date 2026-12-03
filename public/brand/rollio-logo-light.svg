@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#153D32"/>
+  <rect x="8" y="8" width="14" height="14" rx="3.5" fill="#2E6454"/>
+  <rect x="25" y="8" width="14" height="14" rx="3.5" fill="#2E6454"/>
+  <rect x="42" y="8" width="14" height="14" rx="3.5" fill="#2E6454"/>
+  <rect x="8" y="25" width="14" height="14" rx="3.5" fill="#2E6454"/>
+  <rect x="25" y="25" width="14" height="14" rx="3.5" fill="#9DF2B8"/>
+  <path d="M28.5 32.2L31 34.7L35.8 29.5" stroke="#153D32" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="42" y="25" width="14" height="14" rx="3.5" fill="#2E6454"/>
+  <rect x="8" y="42" width="14" height="14" rx="3.5" fill="#2E6454"/>
+  <rect x="25" y="42" width="14" height="14" rx="3.5" fill="#2E6454"/>
+  <rect x="42" y="42" width="14" height="14" rx="3.5" fill="#2E6454"/>
+  <text x="80" y="44" fill="#161C19" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Segoe UI', Roboto, sans-serif" font-size="36" font-weight="700" letter-spacing="-1.2">rollio<tspan fill="#153D32">.</tspan></text>
+</svg>

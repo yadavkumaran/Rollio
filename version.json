@@ -1,0 +1,11 @@
+{
+  "version": "1.0.0",
+  "versionCode": 1,
+  "applicationId": "com.rollio.attendance",
+  "appName": "Rollio",
+  "tagline": "Attendance, simplified.",
+  "githubRepo": "yadavkumaran/Rollio",
+  "minSdk": 23,
+  "targetSdk": 35,
+  "minAndroidVersion": "6.0 (API 23)"
+}

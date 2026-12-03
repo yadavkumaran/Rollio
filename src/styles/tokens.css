@@ -1,0 +1,127 @@
+/* Rollio Design System Tokens — Light & Dark Themes */
+:root {
+  /* Brand Palette */
+  --rollio-forest: #153D32;
+  --rollio-forest-hover: #102F27;
+  --rollio-forest-active: #0C251E;
+  --rollio-mint: #9DF2B8;
+  --rollio-mint-soft: #E5FAEC;
+  --rollio-mint-text: #0F3E2A;
+
+  /* Light Surfaces & Backgrounds */
+  --bg-app: #F5F7F5;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #FFFFFF;
+  --bg-subtle: #ECF1ED;
+  --bg-interactive-hover: #EDF2EE;
+  --bg-interactive-active: #E1EAE3;
+
+  /* Text Hierarchy */
+  --text-primary: #161C19;
+  --text-secondary: #4D5953;
+  --text-muted: #5C6963;
+  --text-on-brand: #FFFFFF;
+
+  /* Borders */
+  --border-subtle: #E1E7E3;
+  --border-strong: #C7D2CC;
+  --border-focus: #153D32;
+
+  /* Attendance States (Light) */
+  --state-present-bg: #FFFFFF;
+  --state-present-border: #D9E1DC;
+  --state-present-text: #161C19;
+
+  --state-absent-bg: #FEECEC;
+  --state-absent-border: #F2B3B3;
+  --state-absent-text: #9E1C1C;
+  --state-absent-badge: #D92D20;
+
+  --state-od-bg: #FEF4DB;
+  --state-od-border: #F0CD7A;
+  --state-od-text: #8A5300;
+  --state-od-badge: #D97706;
+
+  --state-confirmed-bg: #E6F8EC;
+  --state-confirmed-border: #86DFAA;
+  --state-confirmed-text: #125E36;
+
+  /* Shadows (subtle, Apple HIG-inspired) */
+  --shadow-xs: 0 1px 2px rgba(21, 61, 50, 0.04);
+  --shadow-sm: 0 2px 8px rgba(21, 61, 50, 0.06);
+  --shadow-md: 0 8px 24px rgba(15, 34, 28, 0.10);
+  --shadow-sheet: 0 -8px 32px rgba(15, 34, 28, 0.14);
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-pill: 9999px;
+
+  /* Typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /* Motion Durations */
+  --motion-tap: 90ms;
+  --motion-select: 150ms;
+  --motion-nav: 200ms;
+  --motion-sheet: 260ms;
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --rollio-forest: #1E5747;
+  --rollio-forest-hover: #246855;
+  --rollio-forest-active: #18473A;
+  --rollio-mint: #9DF2B8;
+  --rollio-mint-soft: rgba(157, 242, 184, 0.16);
+  --rollio-mint-text: #9DF2B8;
+
+  /* Dark Surfaces & Backgrounds */
+  --bg-app: #0E1311;
+  --bg-surface: #161D1A;
+  --bg-elevated: #1D2622;
+  --bg-subtle: #1F2925;
+  --bg-interactive-hover: #24302B;
+  --bg-interactive-active: #2B3933;
+
+  /* Text Hierarchy */
+  --text-primary: #F1F5F3;
+  --text-secondary: #AFC0B8;
+  --text-muted: #8E9E96;
+  --text-on-brand: #FFFFFF;
+
+  /* Borders */
+  --border-subtle: #28342E;
+  --border-strong: #394A42;
+  --border-focus: #9DF2B8;
+
+  /* Attendance States (Dark) */
+  --state-present-bg: #18201D;
+  --state-present-border: #2C3933;
+  --state-present-text: #F1F5F3;
+
+  --state-absent-bg: #3C181A;
+  --state-absent-border: #8B3438;
+  --state-absent-text: #FFC2C2;
+  --state-absent-badge: #F97066;
+
+  --state-od-bg: #3A2B12;
+  --state-od-border: #8C6321;
+  --state-od-text: #FFE09E;
+  --state-od-badge: #FBBF24;
+
+  --state-confirmed-bg: #133624;
+  --state-confirmed-border: #296C4A;
+  --state-confirmed-text: #9DF2B8;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+  --shadow-sheet: 0 -10px 36px rgba(0, 0, 0, 0.55);
+
+  color-scheme: dark;
+}
