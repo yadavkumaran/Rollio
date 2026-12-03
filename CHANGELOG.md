@@ -2,6 +2,14 @@
 
 All notable changes to **Rollio — Attendance, simplified.** will be documented in this file.
 
+## [1.0.1] — 2026-12-03
+
+### Fixed
+- **Register-to-Roll Number Extraction (`src/domain/rollNumbers.ts`)**: Added centralized extraction (`25AM001` → `1`, `25AM012` → `12`, `25AML01` → `L01`), preserving full `registerNumber` while storing short `rollNumber`.
+- **Excel / CSV Import (`src/domain/importer.ts`, `StudentImportModal.tsx`)**: Properly maps `Register No` and `Name of the Student`, ignores serial number columns (`S.No`), shows both register and extracted roll numbers in an editable preview, and supports custom register regex patterns.
+- **Idempotent Existing Student Migration (`migrateRegisterNumbersToShortRolls`)**: Automatically migrates previously imported classes (preserving student IDs, names, register numbers, history snapshots, and drafts) and flags ambiguous or colliding records for manual review.
+- **Multi-Format Search, Bulk & Manual Entry**: Resolves short rolls, full register numbers, lateral-entry rolls, and student names to the same student without duplicates, displays `Roll Number` and `Register Number` in long-press details, and uses short roll numbers in WhatsApp reports.
+
 ## [1.0.0] — 2026-12-03
 
 ### Added

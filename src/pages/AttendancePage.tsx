@@ -284,7 +284,7 @@ export const AttendancePage: React.FC = () => {
 
   // Load class, roster, academic calendar, existing slot, or draft when a real class is selected
   useEffect(() => {
-    if (isStandalone) return;
+    if (isStandalone || !classesLoaded) return;
 
     let cancelled = false;
     setLoadingRoster(true);
@@ -366,7 +366,7 @@ export const AttendancePage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [isStandalone, ownerId, selectedClassId, attendanceDate, sessionType, editSessionIdParam]);
+  }, [isStandalone, classesLoaded, ownerId, selectedClassId, attendanceDate, sessionType, editSessionIdParam]);
 
   // Unified validation for Manual Entry (both linked-roster and standalone)
   const manualValidation = useMemo(
@@ -1189,7 +1189,7 @@ export const AttendancePage: React.FC = () => {
                         autoFocus
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Find roll number or student name to mark or inspect…"
+                        placeholder="Find roll no, register no (e.g. 25AM012), or student name…"
                         className="w-full min-h-[42px] pl-9 pr-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-sm focus:outline-none focus:border-[var(--border-focus)]"
                       />
                       {searchQuery && (

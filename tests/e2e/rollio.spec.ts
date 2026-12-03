@@ -6,6 +6,7 @@ import path from 'node:path';
 
 const SCREENSHOT_DIR = path.join(process.cwd(), 'test-results', 'ui-audit-p3');
 const FIXTURE_DIR = path.join(process.cwd(), 'test-results', 'fixtures');
+const APP_VERSION = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'version.json'), 'utf8')).version as string;
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 fs.mkdirSync(FIXTURE_DIR, { recursive: true });
 
@@ -288,7 +289,7 @@ test.describe('Rollio Phase 3 — Dual-Mode Formatter, Unified State, Offline & 
     );
     await page.getByTestId('settings-software-update-link').click();
     await expect(page.getByRole('heading', { name: 'Software Update' })).toBeVisible();
-    await expect(page.getByText('Rollio 1.0.0')).toBeVisible();
+    await expect(page.getByText(`Rollio ${APP_VERSION}`)).toBeVisible();
     await page.waitForTimeout(200);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '12-software-update.png') });
     const axeUpdate = await new AxeBuilder({ page }).analyze();
@@ -357,5 +358,112 @@ test.describe('Rollio Phase 3 — Dual-Mode Formatter, Unified State, Offline & 
     console.log(
       `P3_METRICS: initialLoadMs=${initialLoadMs} tapLatencyMs=${tapLatencyMs.toFixed(2)} saveLatencyMs=${saveLatencyMs} scenario2Ms=${scenario2Ms}`,
     );
+  });
+
+  test('Imports Register No + Name Excel without full register clutter, supports long-press details, search, and short-roll WhatsApp reports', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.addInitScript(() => {
+      try {
+        localStorage.removeItem('rollio:sw-dismissed');
+      } catch {
+        // Ignore storage errors
+      }
+    });
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Get Started' }).click();
+
+    // Create class II AM
+    await page.getByRole('button', { name: 'Create Class' }).click();
+    await page.getByLabel(/Class Name/i).fill('II AM');
+    await page.getByRole('button', { name: 'Create & Add Students' }).click();
+    await expect(page).toHaveURL(/\/classes\//);
+
+    // Import Excel with ONLY Register No and Name of the Student
+    await page.getByRole('button', { name: 'Import CSV / Excel / Paste' }).click();
+    await page.getByRole('button', { name: 'CSV / Excel Upload' }).click();
+
+    const rows: unknown[][] = [['Register No', 'Name of the Student']];
+    for (let i = 1; i <= 61; i += 1) {
+      const reg = `25AM${String(i).padStart(3, '0')}`;
+      const name =
+        i === 4
+          ? 'Sathya sri'
+          : i === 10
+            ? 'Raskshan'
+            : i === 12
+              ? 'Priya D'
+              : i === 14
+                ? 'Mohanapriya'
+                : `Student ${i}`;
+      rows.push([reg, name]);
+    }
+    rows.push(['25AML01', 'Abrnna']);
+    rows.push(['25AML02', 'Kiran Lateral']);
+    rows.push(['25AML03', 'Deepak Lateral']);
+    rows.push(['25AML04', 'Nandhini Lateral']);
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    XLSX.utils.book_append_sheet(wb, ws, 'Students');
+    const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'ii-am-roster.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer,
+    });
+
+    await expect(page.getByText('65 ready to import')).toBeVisible();
+    await expect(page.getByText('25AM012').first()).toBeVisible();
+    await page.getByRole('button', { name: /Import 65 Students/i }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByText(/65 active students/i)).toBeVisible();
+
+    // Mark Attendance -> verify grid tiles show short roll numbers ONLY
+    await page.getByRole('button', { name: 'Mark Attendance' }).click();
+    await expect(page.getByTestId('roll-grid')).toBeVisible();
+    const tile12 = page.getByTestId('roll-tile-12');
+    await expect(tile12).toBeVisible();
+    expect(await tile12.textContent()).toBe('12');
+    await expect(page.getByTestId('roll-tile-L01')).toBeVisible();
+    await expect(page.getByTestId('roll-tile-L04')).toBeVisible();
+
+    // Inspect Roll 12 details -> displays both Roll Number: 12 and Register Number: 25AM012
+    await tile12.focus();
+    await page.keyboard.press('i');
+    const sheet = page.getByTestId('student-details-sheet');
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toContainText('Roll Number: 12');
+    await expect(sheet).toContainText('Register Number: 25AM012');
+    await page.getByRole('button', { name: 'Close student details' }).click();
+    await expect(sheet).toBeHidden();
+
+    // Tap absentees 4, 10, 14, L01 & switch to Manual Entry with full register number lookup check
+    await page.getByTestId('roll-tile-4').click();
+    await page.getByTestId('roll-tile-10').click();
+    await page.getByTestId('roll-tile-14').click();
+    await page.getByTestId('roll-tile-L01').click();
+
+    await page.getByTestId('tab-manual-mode').click();
+    await expect(page.getByTestId('manual-absentees-input')).toHaveValue('4, 10, 14, L01');
+
+    // Type full register number 25AM012 in OD box -> resolves to Roll 12 Priya D without duplicating
+    await page.getByTestId('manual-od-input').fill('25AM012');
+    await expect(page.getByTestId('manual-od-chips')).toContainText('12');
+    await expect(page.getByTestId('manual-od-chips')).toContainText('Priya D');
+
+    // Open Review & verify WhatsApp college format uses short roll numbers
+    await page.getByTestId('review-attendance-desktop').click();
+    const preview = await page.getByTestId('whatsapp-preview').innerText();
+    expect(preview).toContain('Roll no. of Absentees:\n\n4 Sathya sri\n10 Raskshan\n14 Mohanapriya\nL01 Abrnna');
+    expect(preview).toContain('Roll no. of OD students:\n12 Priya D');
+    await page.getByTestId('copy-message-btn').click();
+    await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied.replace(/\r\n/g, '\n')).toBe(preview);
   });
 });

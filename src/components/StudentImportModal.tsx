@@ -3,7 +3,7 @@ import { Upload, FileText, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import {
   detectHeaderRow,
-  guessColumnMapping,
+  guessMappingForRows,
   parseDelimitedText,
   parseSmartTextLines,
   validateImportRows,
@@ -42,14 +42,17 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
   const [excelWorkbook, setExcelWorkbook] = useState<ParsedExcelWorkbook | null>(null);
   const [selectedSheet, setSelectedSheet] = useState<string>('');
   const [fileError, setFileError] = useState<string | null>(null);
+  const [rollOverrides, setRollOverrides] = useState<Record<number, string>>({});
+  const [customPattern, setCustomPattern] = useState('');
   const [importing, setImporting] = useState(false);
 
   const loadRows = (rows: string[][]) => {
     setParsedRows(rows);
     const headerDetected = detectHeaderRow(rows);
     setHasHeader(headerDetected);
-    if (rows.length > 0 && rows[0]) {
-      setMapping(guessColumnMapping(rows[0]));
+    setRollOverrides({});
+    if (rows.length > 0) {
+      setMapping(guessMappingForRows(rows, headerDetected));
     }
   };
 
@@ -102,8 +105,11 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
 
   const validation = useMemo(() => {
     if (parsedRows.length === 0) return null;
-    return validateImportRows(parsedRows, mapping, hasHeader, existingRollNumbers);
-  }, [parsedRows, mapping, hasHeader, existingRollNumbers]);
+    return validateImportRows(parsedRows, mapping, hasHeader, existingRollNumbers, {
+      rollOverrides,
+      customPattern: customPattern.trim() || undefined,
+    });
+  }, [parsedRows, mapping, hasHeader, existingRollNumbers, rollOverrides, customPattern]);
 
   const handleConfirmImport = async () => {
     if (!validation || validation.validRows.length === 0) return;
@@ -125,6 +131,8 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
       });
       setRawText('');
       setParsedRows([]);
+      setRollOverrides({});
+      setCustomPattern('');
       setFileName(null);
       setExcelWorkbook(null);
       setSelectedSheet('');
@@ -259,12 +267,16 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                 </label>
                 <select
                   id="map-roll-col"
-                  value={mapping.rollNumberCol}
+                  value={mapping.rollNumberCol === null ? '' : String(mapping.rollNumberCol)}
                   onChange={(e) =>
-                    setMapping((m) => ({ ...m, rollNumberCol: Number(e.target.value) }))
+                    setMapping((m) => ({
+                      ...m,
+                      rollNumberCol: e.target.value === '' ? null : Number(e.target.value),
+                    }))
                   }
                   className="w-full min-h-[40px] px-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] text-xs"
                 >
+                  <option value="">Auto-derive from Register No.</option>
                   {columnOptions.map((c) => (
                     <option key={c.idx} value={c.idx}>
                       {c.label}
@@ -293,7 +305,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
               </div>
               <div>
                 <label htmlFor="map-reg-col" className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
-                  Register No. (Optional)
+                  Register No. Column
                 </label>
                 <select
                   id="map-reg-col"
@@ -316,6 +328,22 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
               </div>
             </div>
 
+            {mapping.registerNumberCol !== null && (
+              <div>
+                <label htmlFor="import-custom-pattern" className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+                  Custom Register Extraction Regex (Optional — default handles e.g. 25AM012 → 12, 25AML01 → L01)
+                </label>
+                <input
+                  id="import-custom-pattern"
+                  type="text"
+                  value={customPattern}
+                  onChange={(e) => setCustomPattern(e.target.value)}
+                  placeholder="Optional capture group regex, e.g. ^\\d{2}[A-Z]+(L?\\d+)$"
+                  className="w-full min-h-[36px] px-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] text-xs font-mono"
+                />
+              </div>
+            )}
+
             {/* Validation summary pills */}
             <div className="flex flex-wrap gap-2 text-xs">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--state-confirmed-bg)] text-[var(--state-confirmed-text)] font-medium">
@@ -337,40 +365,74 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
               )}
             </div>
 
-            {/* Issues preview */}
+            {/* Issues / needs manual roll correction preview */}
             {(validation.invalidRows.length > 0 ||
               validation.duplicateInFileRows.length > 0 ||
               validation.existingRosterConflicts.length > 0) && (
-              <div className="max-h-28 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2.5 space-y-1 text-xs">
+              <div className="max-h-36 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2.5 space-y-1.5 text-xs">
                 {[
                   ...validation.invalidRows,
                   ...validation.duplicateInFileRows,
                   ...validation.existingRosterConflicts,
                 ]
-                  .slice(0, 12)
+                  .slice(0, 15)
                   .map((row) => (
-                    <div key={`${row.rowIndex}-${row.rollNumber}`} className="text-[var(--state-absent-text)]">
-                      Row {row.rowIndex}: {row.error}
+                    <div
+                      key={`${row.rowIndex}-${row.registerNumber ?? row.rollNumber}`}
+                      className="flex items-center gap-2 text-[var(--state-absent-text)]"
+                    >
+                      <span className="flex-1 truncate">
+                        Row {row.rowIndex}: {row.error}
+                        {row.registerNumber ? ` (${row.registerNumber})` : ''}
+                      </span>
+                      {row.fullName && (
+                        <input
+                          type="text"
+                          aria-label={`Correct roll number for row ${row.rowIndex}`}
+                          value={rollOverrides[row.rowIndex] ?? row.rollNumber}
+                          onChange={(e) =>
+                            setRollOverrides((prev) => ({ ...prev, [row.rowIndex]: e.target.value }))
+                          }
+                          placeholder="Roll"
+                          className="w-20 min-h-[28px] px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold tabular-nums"
+                        />
+                      )}
                     </div>
                   ))}
               </div>
             )}
 
-            {/* Valid rows preview */}
+            {/* Editable preview showing both extracted roll number & full register number */}
             {validation.validRows.length > 0 && (
-              <div className="max-h-40 overflow-y-auto rounded-xl border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)] text-xs">
-                {validation.validRows.slice(0, 20).map((r) => (
-                  <div key={`${r.rowIndex}-${r.rollNumber}`} className="px-3 py-2 flex items-center gap-3">
-                    <span className="font-semibold tabular-nums w-12 shrink-0">{r.rollNumber}</span>
-                    <span className="flex-1 truncate">{r.fullName}</span>
-                    {r.registerNumber && (
-                      <span className="text-[var(--text-muted)] tabular-nums">{r.registerNumber}</span>
-                    )}
+              <div className="max-h-48 overflow-y-auto rounded-xl border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)] text-xs">
+                <div className="px-3 py-1.5 bg-[var(--bg-subtle)] font-semibold text-[var(--text-secondary)] grid grid-cols-[72px_1fr_auto] gap-2">
+                  <span>Roll No.</span>
+                  <span>Student Name</span>
+                  <span>Register No.</span>
+                </div>
+                {validation.validRows.slice(0, 65).map((r) => (
+                  <div
+                    key={`${r.rowIndex}-${r.registerNumber ?? r.rollNumber}`}
+                    className="px-3 py-1.5 grid grid-cols-[72px_1fr_auto] items-center gap-2"
+                  >
+                    <input
+                      type="text"
+                      aria-label={`Roll number for ${r.fullName}`}
+                      value={rollOverrides[r.rowIndex] ?? r.rollNumber}
+                      onChange={(e) =>
+                        setRollOverrides((prev) => ({ ...prev, [r.rowIndex]: e.target.value }))
+                      }
+                      className="w-16 min-h-[30px] px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] font-semibold tabular-nums text-[var(--text-primary)]"
+                    />
+                    <span className="truncate text-[var(--text-primary)]">{r.fullName}</span>
+                    <span className="text-[var(--text-muted)] tabular-nums">
+                      {r.registerNumber ?? '—'}
+                    </span>
                   </div>
                 ))}
-                {validation.validRows.length > 20 && (
+                {validation.validRows.length > 65 && (
                   <div className="px-3 py-2 text-[var(--text-muted)]">
-                    + {validation.validRows.length - 20} more students…
+                    + {validation.validRows.length - 65} more students…
                   </div>
                 )}
               </div>

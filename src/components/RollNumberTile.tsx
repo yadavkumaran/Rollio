@@ -134,7 +134,7 @@ const RollNumberTileInner: React.FC<RollNumberTileProps> = ({
       <span
         className={`${
           density === 'compact' ? 'text-[15px]' : 'text-base sm:text-[17px]'
-        } leading-none tabular-nums tracking-tight`}
+        } max-w-full px-0.5 truncate leading-none tabular-nums tracking-tight text-center`}
       >
         {student.rollNumber}
       </span>

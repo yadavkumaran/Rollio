@@ -27,12 +27,10 @@ const apkSizeBytes = apkBuffer.length;
 const apkFileName = path.basename(apkPathArg);
 
 let releaseNotes = [
-  '- Tap-based attendance marking with 65–200+ student grid.',
-  '- Zero-setup Manual Quick Formatter (roll-only, roll + name, or count-only).',
-  '- Shared unified attendance state across Tap Roll Numbers and Manual Entry.',
-  '- Instant College, Professional, and Compact WhatsApp message formatting & sharing.',
-  '- Offline-first storage with automatic draft recovery and JSON backup/restore.',
-  '- In-app GitHub Releases software update checking and integrity verification.',
+  '- Extract short roll numbers cleanly from full college register numbers (e.g. 25AM012 -> 12, 25AML01 -> L01).',
+  '- Automatically migrate previously imported rosters without losing student IDs, register numbers, history, or drafts.',
+  '- Map Register No + Name of the Student columns with editable preview and manual/search register lookup.',
+  '- Tap-based attendance grid, unified Manual Quick Formatter, WhatsApp reports, and offline-first storage.',
 ].join('\n');
 
 if (notesFile && fs.existsSync(notesFile)) {

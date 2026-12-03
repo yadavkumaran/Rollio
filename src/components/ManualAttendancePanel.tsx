@@ -103,7 +103,9 @@ export const ManualAttendancePanel: React.FC<ManualAttendancePanelProps> = ({
       .filter(
         (s) =>
           !selectedKeys.has(normalizeRollKey(s.rollNumber)) &&
-          (s.rollNumber.toLowerCase().includes(q) || s.fullName.toLowerCase().includes(q)),
+          (s.rollNumber.toLowerCase().includes(q) ||
+            s.fullName.toLowerCase().includes(q) ||
+            (s.registerNumber ?? '').toLowerCase().includes(q)),
       )
       .slice(0, 6);
   }, [hasLinkedClass, roster, activeField, absentInput, selectedKeys]);
@@ -116,7 +118,9 @@ export const ManualAttendancePanel: React.FC<ManualAttendancePanelProps> = ({
       .filter(
         (s) =>
           !selectedKeys.has(normalizeRollKey(s.rollNumber)) &&
-          (s.rollNumber.toLowerCase().includes(q) || s.fullName.toLowerCase().includes(q)),
+          (s.rollNumber.toLowerCase().includes(q) ||
+            s.fullName.toLowerCase().includes(q) ||
+            (s.registerNumber ?? '').toLowerCase().includes(q)),
       )
       .slice(0, 6);
   }, [hasLinkedClass, roster, activeField, odInput, selectedKeys]);
@@ -141,22 +145,36 @@ export const ManualAttendancePanel: React.FC<ManualAttendancePanelProps> = ({
     const current = list === 'absent' ? absentInput : odInput;
     const { tokens } = parseManualAttendanceInput(current);
     const fragment = getLastSearchFragment(current);
-    const lastToken = tokens[tokens.length - 1];
-    const shouldDropIncomplete =
-      Boolean(fragment) &&
-      lastToken &&
-      normalizeRollKey(lastToken.rollNumber) === normalizeRollKey(fragment) &&
-      !roster.some((r) => normalizeRollKey(r.rollNumber) === normalizeRollKey(fragment));
+    const matchesExistingStudent = roster.some(
+      (r) =>
+        normalizeRollKey(r.rollNumber) === normalizeRollKey(fragment) ||
+        (r.registerNumber && normalizeRollKey(r.registerNumber) === normalizeRollKey(fragment)),
+    );
 
-    if (shouldDropIncomplete) {
-      const cleanedTokens = tokens.slice(0, -1).map((t) => t.rollNumber);
-      cleanedTokens.push(student.rollNumber);
-      const next = cleanedTokens.join(', ');
-      if (list === 'absent') onAbsentInputChange(next);
-      else onOdInputChange(next);
-    } else {
-      onAppendRosterStudent(list, student);
+    if (fragment && !matchesExistingStudent) {
+      const parts = current
+        .split(/[\n,;]+/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (parts.length > 0) {
+        const dropped = parts.slice(0, -1);
+        dropped.push(student.rollNumber);
+        const next = dropped.join(', ');
+        if (list === 'absent') onAbsentInputChange(next);
+        else onOdInputChange(next);
+        return;
+      }
+      const lastToken = tokens[tokens.length - 1];
+      if (lastToken) {
+        const cleanedTokens = tokens.slice(0, -1).map((t) => t.rollNumber);
+        cleanedTokens.push(student.rollNumber);
+        const next = cleanedTokens.join(', ');
+        if (list === 'absent') onAbsentInputChange(next);
+        else onOdInputChange(next);
+        return;
+      }
     }
+    onAppendRosterStudent(list, student);
   };
 
   return (
@@ -347,7 +365,7 @@ export const ManualAttendancePanel: React.FC<ManualAttendancePanelProps> = ({
               onChange={(e) => onAbsentInputChange(e.target.value)}
               placeholder={
                 hasLinkedClass
-                  ? 'Type or paste roll numbers (e.g. 4, 10, 14, L01) — names auto-fill from roster'
+                  ? 'Type or paste roll no, register no (25AM012), or name'
                   : 'Type or paste e.g.\n4, 10, 14, L01\nOR\n4 Sathya sri\n10 Raskshan'
               }
               className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] text-sm leading-relaxed focus:outline-none focus:border-[var(--border-focus)]"

@@ -1,6 +1,13 @@
 import { db } from './db';
 import { DEFAULT_SESSION_TIMINGS, DEFAULT_TIMEZONE } from '../domain/date';
-import { compareRollNumbers, normalizeRollKey, sortByRollNumber } from '../domain/rollNumbers';
+import {
+  compareRollNumbers,
+  extractRollNumbersForBatch,
+  looksLikeFullRegisterNumber,
+  normalizeRollKey,
+  sortByRollNumber,
+  type RollExtractionOptions,
+} from '../domain/rollNumbers';
 import { computeRecordsSummary } from '../domain/attendance';
 import type {
   AcademicCalendarEntry,
@@ -1578,4 +1585,259 @@ export async function importLocalBackupJson(ownerId: string, rawJson: string): P
   );
 
   return { classes: classes.length, sessions: sessions.length };
+}
+
+/* ---------------- Register-Number to Short-Roll Migration ---------------- */
+
+export interface RollMigrationConflict {
+  enrollmentId: string;
+  studentId: string;
+  classId: string;
+  className: string;
+  fullName: string;
+  currentRollNumber: string;
+  registerNumber: string;
+  suggestedRollNumber: string;
+  reason: 'duplicate' | 'ambiguous';
+}
+
+export interface RollMigrationResult {
+  scannedClasses: number;
+  migratedCount: number;
+  updatedSnapshotsCount: number;
+  conflicts: RollMigrationConflict[];
+}
+
+/**
+ * Safely and idempotently migrates existing enrollments whose `rollNumber` stores
+ * a full college register number (e.g. "25AM012" -> "12", "25AML01" -> "L01").
+ * Preserves student IDs, names, class links, register numbers, history snapshots, and drafts.
+ * Stops and surfaces conflicts for ambiguous or duplicate derived roll numbers instead of guessing.
+ */
+export async function migrateRegisterNumbersToShortRolls(
+  ownerId: string,
+  options?: RollExtractionOptions,
+): Promise<RollMigrationResult> {
+  const [classes, enrollments, students] = await Promise.all([
+    db.classes.where('ownerId').equals(ownerId).toArray(),
+    db.enrollments.where('ownerId').equals(ownerId).toArray(),
+    db.students.where('ownerId').equals(ownerId).toArray(),
+  ]);
+
+  if (classes.length === 0 || enrollments.length === 0) {
+    return { scannedClasses: classes.length, migratedCount: 0, updatedSnapshotsCount: 0, conflicts: [] };
+  }
+
+  const classMap = new Map(classes.map((c) => [c.id, c]));
+  const studentMap = new Map(students.map((s) => [s.id, s]));
+  const enrollmentsByClass = new Map<string, ClassEnrollment[]>();
+  for (const e of enrollments) {
+    const list = enrollmentsByClass.get(e.classId) ?? [];
+    list.push(e);
+    enrollmentsByClass.set(e.classId, list);
+  }
+
+  const studentsToSave: Student[] = [];
+  const enrollmentsToSave: ClassEnrollment[] = [];
+  const recordsToSave: AttendanceRecord[] = [];
+  const affectedSessionIds = new Set<string>();
+  const conflicts: RollMigrationConflict[] = [];
+  const ts = nowIso();
+  let updatedSnapshotsCount = 0;
+
+  for (const [classId, classEnrollments] of enrollmentsByClass.entries()) {
+    const cls = classMap.get(classId);
+    const className = cls?.name ?? 'Class';
+    const activeEnrollments = classEnrollments.filter((e) => e.leftAt === null);
+
+    // Identify records whose rollNumber currently holds a full register number
+    const candidates: {
+      enrollment: ClassEnrollment;
+      student: Student;
+      fullRegister: string;
+    }[] = [];
+
+    for (const enrollment of classEnrollments) {
+      const student = studentMap.get(enrollment.studentId);
+      if (!student) continue;
+      const rollTrimmed = enrollment.rollNumber.trim();
+      const regTrimmed = (student.registerNumber ?? '').trim();
+      const isCompoundNonShortIdentifier =
+        /[-/]/.test(rollTrimmed) && /\d/.test(rollTrimmed) && /[A-Za-z]/.test(rollTrimmed);
+      const isMatchingStoredReg =
+        Boolean(regTrimmed) &&
+        normalizeRollKey(rollTrimmed) === normalizeRollKey(regTrimmed) &&
+        !/^[Ll]?\d{1,4}$/.test(rollTrimmed);
+      const isCandidate =
+        looksLikeFullRegisterNumber(rollTrimmed, options) ||
+        isCompoundNonShortIdentifier ||
+        isMatchingStoredReg;
+
+      if (isCandidate) {
+        candidates.push({
+          enrollment,
+          student,
+          fullRegister: regTrimmed || rollTrimmed,
+        });
+      }
+    }
+
+    if (candidates.length === 0) continue;
+
+    const batchResults = extractRollNumbersForBatch(
+      candidates.map((c) => c.fullRegister),
+      options,
+    );
+
+    const candidateByEnrollmentId = new Map<
+      string,
+      { enrollment: ClassEnrollment; student: Student; fullRegister: string; extractedRoll: string; recognized: boolean }
+    >();
+    candidates.forEach((c, idx) => {
+      const res = batchResults[idx];
+      candidateByEnrollmentId.set(c.enrollment.id, {
+        ...c,
+        extractedRoll: res?.rollNumber ?? '',
+        recognized: Boolean(res?.recognized && res.rollNumber),
+      });
+    });
+
+    // Count target active roll frequencies across existing untouched active students + proposed migrations
+    const activeTargetCounts = new Map<string, number>();
+    for (const active of activeEnrollments) {
+      const cand = candidateByEnrollmentId.get(active.id);
+      const targetKey = cand
+        ? cand.recognized
+          ? normalizeRollKey(cand.extractedRoll)
+          : ''
+        : normalizeRollKey(active.rollNumber);
+      if (targetKey) {
+        activeTargetCounts.set(targetKey, (activeTargetCounts.get(targetKey) ?? 0) + 1);
+      }
+    }
+
+    for (const { enrollment, student, fullRegister, extractedRoll, recognized } of candidateByEnrollmentId.values()) {
+      const needsRegPreserve = !student.registerNumber || student.registerNumber.trim().length === 0;
+      const isActive = enrollment.leftAt === null;
+
+      if (!recognized || !extractedRoll) {
+        if (needsRegPreserve) {
+          studentsToSave.push({
+            ...student,
+            registerNumber: fullRegister,
+            updatedAt: ts,
+          });
+        }
+        if (isActive) {
+          conflicts.push({
+            enrollmentId: enrollment.id,
+            studentId: student.id,
+            classId,
+            className,
+            fullName: student.fullName,
+            currentRollNumber: enrollment.rollNumber,
+            registerNumber: fullRegister,
+            suggestedRollNumber: '',
+            reason: 'ambiguous',
+          });
+        }
+        continue;
+      }
+
+      const targetKey = normalizeRollKey(extractedRoll);
+      const collisionCount = isActive ? (activeTargetCounts.get(targetKey) ?? 0) : 1;
+
+      if (isActive && collisionCount > 1) {
+        if (needsRegPreserve) {
+          studentsToSave.push({
+            ...student,
+            registerNumber: fullRegister,
+            updatedAt: ts,
+          });
+        }
+        conflicts.push({
+          enrollmentId: enrollment.id,
+          studentId: student.id,
+          classId,
+          className,
+          fullName: student.fullName,
+          currentRollNumber: enrollment.rollNumber,
+          registerNumber: fullRegister,
+          suggestedRollNumber: extractedRoll,
+          reason: 'duplicate',
+        });
+        continue;
+      }
+
+      if (needsRegPreserve) {
+        studentsToSave.push({
+          ...student,
+          registerNumber: fullRegister,
+          updatedAt: ts,
+        });
+      }
+
+      if (enrollment.rollNumber !== extractedRoll) {
+        enrollmentsToSave.push({
+          ...enrollment,
+          rollNumber: extractedRoll,
+          updatedAt: ts,
+        });
+
+        const relatedRecords = await db.records
+          .where('enrollmentId')
+          .equals(enrollment.id)
+          .filter((r) => r.ownerId === ownerId)
+          .toArray();
+
+        for (const rec of relatedRecords) {
+          if (
+            rec.rollNumberSnapshot === enrollment.rollNumber ||
+            normalizeRollKey(rec.rollNumberSnapshot) === normalizeRollKey(fullRegister)
+          ) {
+            recordsToSave.push({
+              ...rec,
+              rollNumberSnapshot: extractedRoll,
+              updatedAt: ts,
+            });
+            affectedSessionIds.add(rec.sessionId);
+            updatedSnapshotsCount += 1;
+          }
+        }
+      }
+    }
+  }
+
+  if (studentsToSave.length > 0 || enrollmentsToSave.length > 0 || recordsToSave.length > 0) {
+    await db.transaction('rw', [db.students, db.enrollments, db.records], async () => {
+      if (studentsToSave.length > 0) await db.students.bulkPut(studentsToSave);
+      if (enrollmentsToSave.length > 0) await db.enrollments.bulkPut(enrollmentsToSave);
+      if (recordsToSave.length > 0) await db.records.bulkPut(recordsToSave);
+    });
+
+    for (const s of studentsToSave) {
+      await enqueueSync(ownerId, 'student', s.id, s);
+    }
+    for (const e of enrollmentsToSave) {
+      await enqueueSync(ownerId, 'enrollment', e.id, e);
+    }
+    for (const sessionId of affectedSessionIds) {
+      const session = await db.sessions.get(sessionId);
+      if (session && session.ownerId === ownerId && session.syncState !== 'local') {
+        const sessionRecords = await db.records.where('sessionId').equals(sessionId).toArray();
+        await enqueueSync(ownerId, 'session', session.id, {
+          session,
+          records: sessionRecords,
+          expectedRevision: session.revision ?? 1,
+        });
+      }
+    }
+  }
+
+  return {
+    scannedClasses: classes.length,
+    migratedCount: enrollmentsToSave.length,
+    updatedSnapshotsCount,
+    conflicts,
+  };
 }

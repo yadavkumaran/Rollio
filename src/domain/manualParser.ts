@@ -152,46 +152,70 @@ function resolveTokenList(
 ): ManualListParseResult {
   const { tokens, invalidTokens } = parseManualAttendanceInput(rawInput);
 
-  const exactMap = new Map<string, RosterStudent>();
+  const exactRollMap = new Map<string, RosterStudent>();
+  const registerMap = new Map<string, RosterStudent>();
   const numericMap = new Map<number, RosterStudent[]>();
+  const exactNameMap = new Map<string, RosterStudent[]>();
+
   if (roster && roster.length > 0) {
     for (const s of roster) {
-      exactMap.set(normalizeRollKey(s.rollNumber), s);
+      exactRollMap.set(normalizeRollKey(s.rollNumber), s);
+      if (s.registerNumber && s.registerNumber.trim()) {
+        registerMap.set(normalizeRollKey(s.registerNumber), s);
+      }
       if (/^\d+$/.test(s.rollNumber.trim())) {
         const num = Number.parseInt(s.rollNumber.trim(), 10);
         const list = numericMap.get(num) ?? [];
         list.push(s);
         numericMap.set(num, list);
       }
+      const cleanName = normalizeNameWhitespace(s.fullName).toLowerCase();
+      if (cleanName) {
+        const list = exactNameMap.get(cleanName) ?? [];
+        list.push(s);
+        exactNameMap.set(cleanName, list);
+      }
     }
   }
 
   const entries: ResolvedManualEntry[] = [];
   const seenKeys = new Set<string>();
+  const seenEnrollmentIds = new Set<string>();
   const seenNumericMatches = new Set<string>();
   const duplicates: string[] = [];
   const unknownInRoster: string[] = [];
   const ambiguousInRoster: string[] = [];
-  const localInvalid = [...invalidTokens];
+  const localInvalid: string[] = [];
+
+  const pushRosterMatch = (rawIdentifier: string, student: RosterStudent) => {
+    const canonicalKey = normalizeRollKey(student.rollNumber);
+    if (seenEnrollmentIds.has(student.enrollmentId) || seenKeys.has(canonicalKey)) {
+      duplicates.push(rawIdentifier);
+      return;
+    }
+    seenEnrollmentIds.add(student.enrollmentId);
+    seenKeys.add(canonicalKey);
+    entries.push({
+      key: canonicalKey,
+      rollNumber: student.rollNumber,
+      studentName: student.fullName,
+      enrollmentId: student.enrollmentId,
+      fromRoster: true,
+    });
+  };
 
   for (const token of tokens) {
     if (roster && roster.length > 0) {
       const exactKey = normalizeRollKey(token.rollNumber);
-      const exact = exactMap.get(exactKey);
-      if (exact) {
-        const canonicalKey = normalizeRollKey(exact.rollNumber);
-        if (seenKeys.has(canonicalKey)) {
-          duplicates.push(token.rollNumber);
-        } else {
-          seenKeys.add(canonicalKey);
-          entries.push({
-            key: canonicalKey,
-            rollNumber: exact.rollNumber,
-            studentName: exact.fullName,
-            enrollmentId: exact.enrollmentId,
-            fromRoster: true,
-          });
-        }
+      const exactRoll = exactRollMap.get(exactKey);
+      if (exactRoll) {
+        pushRosterMatch(token.rollNumber, exactRoll);
+        continue;
+      }
+
+      const exactRegister = registerMap.get(exactKey);
+      if (exactRegister) {
+        pushRosterMatch(token.rollNumber, exactRegister);
         continue;
       }
 
@@ -199,20 +223,7 @@ function resolveTokenList(
         const n = Number.parseInt(token.rollNumber, 10);
         const candidates = numericMap.get(n) ?? [];
         if (candidates.length === 1 && candidates[0]) {
-          const cand = candidates[0];
-          const canonicalKey = normalizeRollKey(cand.rollNumber);
-          if (seenKeys.has(canonicalKey)) {
-            duplicates.push(token.rollNumber);
-          } else {
-            seenKeys.add(canonicalKey);
-            entries.push({
-              key: canonicalKey,
-              rollNumber: cand.rollNumber,
-              studentName: cand.fullName,
-              enrollmentId: cand.enrollmentId,
-              fromRoster: true,
-            });
-          }
+          pushRosterMatch(token.rollNumber, candidates[0]);
           continue;
         }
         if (candidates.length > 1) {
@@ -248,6 +259,37 @@ function resolveTokenList(
       enrollmentId: null,
       fromRoster: false,
     });
+  }
+
+  for (const invalidToken of invalidTokens) {
+    if (roster && roster.length > 0) {
+      const cleanName = normalizeNameWhitespace(invalidToken).toLowerCase();
+      if (cleanName) {
+        const exactNames = exactNameMap.get(cleanName) ?? [];
+        if (exactNames.length === 1 && exactNames[0]) {
+          pushRosterMatch(invalidToken, exactNames[0]);
+          continue;
+        }
+        if (exactNames.length > 1) {
+          ambiguousInRoster.push(invalidToken);
+          continue;
+        }
+        if (cleanName.length >= 3 && !/\d/.test(cleanName)) {
+          const partialMatches = roster.filter((s) =>
+            normalizeNameWhitespace(s.fullName).toLowerCase().includes(cleanName),
+          );
+          if (partialMatches.length === 1 && partialMatches[0]) {
+            pushRosterMatch(invalidToken, partialMatches[0]);
+            continue;
+          }
+          if (partialMatches.length > 1) {
+            ambiguousInRoster.push(invalidToken);
+            continue;
+          }
+        }
+      }
+    }
+    localInvalid.push(invalidToken);
   }
 
   entries.sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber));

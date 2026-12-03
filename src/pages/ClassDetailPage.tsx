@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowLeft,
   CalendarDays,
   Copy,
@@ -23,6 +24,7 @@ import {
   updateRosterStudent,
 } from '../data/repository';
 import { useRollio } from '../context/RollioContext';
+import { extractRollNumberFromRegister } from '../domain/rollNumbers';
 import type { FacultyClass, RosterStudent } from '../domain/types';
 import { ClassFormModal } from '../components/ClassFormModal';
 import { StudentImportModal } from '../components/StudentImportModal';
@@ -32,7 +34,7 @@ import { ModalDialog } from '../components/ModalDialog';
 export const ClassDetailPage: React.FC = () => {
   const { classId } = useParams<{ classId: string }>();
   const navigate = useNavigate();
-  const { ownerId, refreshClasses, showToast } = useRollio();
+  const { ownerId, refreshClasses, rollMigrationConflicts, showToast } = useRollio();
 
   const [classInfo, setClassInfo] = useState<FacultyClass | null>(null);
   const [roster, setRoster] = useState<RosterStudent[]>([]);
@@ -143,6 +145,11 @@ export const ClassDetailPage: React.FC = () => {
     navigate('/');
   };
 
+  const classConflicts = useMemo(
+    () => rollMigrationConflicts.filter((c) => c.classId === classId),
+    [rollMigrationConflicts, classId],
+  );
+
   if (loading) {
     return <div className="p-8 text-center text-sm text-[var(--text-secondary)]">Loading class…</div>;
   }
@@ -229,6 +236,57 @@ export const ClassDetailPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Conflict Banner for ambiguous or duplicate derived roll numbers */}
+      {classConflicts.length > 0 && (
+        <div
+          data-testid="roll-migration-conflicts-banner"
+          className="rounded-2xl border border-[var(--state-od-border)] bg-[var(--state-od-bg)] p-4 space-y-2.5 text-xs text-[var(--state-od-text)]"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-sm">
+                {classConflicts.length} roll number{classConflicts.length === 1 ? '' : 's'} require manual review
+              </p>
+              <p className="mt-0.5 opacity-90">
+                Duplicate or unrecognized register number formats were kept untouched so no records are overwritten.
+              </p>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            {classConflicts.map((c) => {
+              const targetStudent = roster.find((r) => r.enrollmentId === c.enrollmentId);
+              return (
+                <div
+                  key={c.enrollmentId}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)]"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold truncate">{c.fullName}</p>
+                    <p className="text-[11px] text-[var(--text-secondary)] truncate tabular-nums">
+                      Reg: {c.registerNumber} • Current: {c.currentRollNumber} (
+                      {c.reason === 'duplicate'
+                        ? `derived "${c.suggestedRollNumber}" collides with another student`
+                        : 'unrecognized format'}
+                      )
+                    </p>
+                  </div>
+                  {targetStudent && (
+                    <button
+                      type="button"
+                      onClick={() => openEditStudent(targetStudent)}
+                      className="min-h-[34px] px-3 rounded-lg bg-[var(--rollio-forest)] text-white font-semibold shrink-0"
+                    >
+                      Fix Roll
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Roster Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -438,8 +496,17 @@ export const ClassDetailPage: React.FC = () => {
             <input
               type="text"
               value={registerNumber}
-              onChange={(e) => setRegisterNumber(e.target.value)}
-              placeholder="e.g. 24AIML001"
+              onChange={(e) => {
+                const nextReg = e.target.value;
+                setRegisterNumber(nextReg);
+                if (!editingStudent && !rollNumber.trim()) {
+                  const res = extractRollNumberFromRegister(nextReg);
+                  if (res.recognized && res.rollNumber) {
+                    setRollNumber(res.rollNumber);
+                  }
+                }
+              }}
+              placeholder="e.g. 25AM012 or 25AML01"
               className="w-full min-h-[44px] px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] text-sm tabular-nums"
             />
           </div>

@@ -40,7 +40,7 @@ export const BulkRollEntryModal: React.FC<BulkRollEntryModalProps> = ({
       open={open}
       onClose={onClose}
       title="Bulk Roll Number Entry"
-      subtitle="Enter comma or space-separated roll numbers (e.g. 4, 10, 14, L01)"
+      subtitle="Enter short rolls, register numbers, or names (e.g. 4, 25AM012, L01, Abrnna)"
     >
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--bg-subtle)]">

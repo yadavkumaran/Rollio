@@ -10,8 +10,10 @@ import {
   getPreferences,
   listClasses,
   migrateLocalDataToAccount,
+  migrateRegisterNumbersToShortRolls,
   updatePreferences,
   type ClassWithCount,
+  type RollMigrationConflict,
 } from '../data/repository';
 import { getSupabaseClient, getSupabaseConfigStatus } from '../data/supabaseClient';
 import { runCloudSync } from '../data/syncEngine';
@@ -41,6 +43,7 @@ interface RollioContextValue {
   pendingSyncCount: number;
   lastSyncError: string | null;
   localMigrationCounts: { classes: number; students: number; sessions: number };
+  rollMigrationConflicts: RollMigrationConflict[];
   availableUpdate: UpdateCheckResult | null;
   dismissAvailableUpdate: () => void;
   refreshClasses: () => Promise<void>;
@@ -100,6 +103,7 @@ export const RollioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     students: 0,
     sessions: 0,
   });
+  const [rollMigrationConflicts, setRollMigrationConflicts] = useState<RollMigrationConflict[]>([]);
 
   const [toast, setToast] = useState<ToastData | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -162,6 +166,8 @@ export const RollioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [ownerId]);
 
   const refreshClasses = useCallback(async () => {
+    const migration = await migrateRegisterNumbersToShortRolls(ownerId);
+    setRollMigrationConflicts(migration.conflicts);
     const list = await listClasses(ownerId, false);
     setClasses(list);
     setClassesLoaded(true);
@@ -354,6 +360,7 @@ export const RollioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         pendingSyncCount,
         lastSyncError,
         localMigrationCounts,
+        rollMigrationConflicts,
         availableUpdate,
         dismissAvailableUpdate,
         refreshClasses,

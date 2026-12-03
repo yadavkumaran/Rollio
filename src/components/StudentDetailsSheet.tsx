@@ -140,7 +140,7 @@ export const StudentDetailsSheet: React.FC<StudentDetailsSheetProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="px-2 py-0.5 rounded-md bg-[var(--bg-subtle)] text-xs font-bold tabular-nums">
-                  Roll {student.rollNumber}
+                  Roll Number: {student.rollNumber}
                 </span>
                 <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${statusBadge.cls}`}>
                   {statusBadge.label}
@@ -151,8 +151,12 @@ export const StudentDetailsSheet: React.FC<StudentDetailsSheetProps> = ({
               </h2>
               <p className="text-xs text-[var(--text-secondary)] truncate">
                 {classInfo.name}
-                {student.registerNumber ? ` • Reg: ${student.registerNumber}` : ''}
               </p>
+              {student.registerNumber && (
+                <p className="text-xs font-medium text-[var(--text-secondary)] tabular-nums mt-0.5">
+                  Register Number: {student.registerNumber}
+                </p>
+              )}
             </div>
           </div>
 

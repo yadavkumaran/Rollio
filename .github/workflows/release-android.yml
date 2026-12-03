@@ -62,6 +62,7 @@ jobs:
           java-version: 17
 
       - name: Setup Android SDK
+        if: env.ANDROID_HOME == ''
         uses: android-actions/setup-android@v3
 
       - name: Install locked dependencies

@@ -1,10 +1,16 @@
-import { normalizeRollKey } from './rollNumbers';
+import {
+  extractRollNumbersForBatch,
+  looksLikeFullRegisterNumber,
+  normalizeRollKey,
+  type RollExtractionOptions,
+} from './rollNumbers';
 
 export interface ParsedImportRow {
   rowIndex: number;
   rollNumber: string;
   fullName: string;
   registerNumber: string | null;
+  derivedFromRegister?: boolean;
   error: string | null;
 }
 
@@ -16,9 +22,13 @@ export interface ImportValidationResult {
 }
 
 export interface ColumnMapping {
-  rollNumberCol: number;
+  rollNumberCol: number | null;
   fullNameCol: number;
   registerNumberCol: number | null;
+}
+
+export interface ValidateImportOptions extends RollExtractionOptions {
+  rollOverrides?: Record<number, string>;
 }
 
 /**
@@ -128,27 +138,71 @@ export function detectHeaderRow(rows: readonly string[][]): boolean {
   );
 }
 
+function isSerialNumberHeader(lowerNormalized: string): boolean {
+  return (
+    lowerNormalized === 'sno' ||
+    lowerNormalized === 'slno' ||
+    lowerNormalized === 'srno' ||
+    lowerNormalized === 'serial' ||
+    lowerNormalized === 'serialno' ||
+    lowerNormalized === 'snum'
+  );
+}
+
 export function guessColumnMapping(headers: readonly string[]): ColumnMapping {
-  let rollNumberCol = 0;
-  let fullNameCol = headers.length > 1 ? 1 : 0;
+  let explicitRollCol: number | null = null;
+  let fullNameCol: number | null = null;
   let registerNumberCol: number | null = null;
 
   headers.forEach((h, idx) => {
     const lower = h.toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (lower.includes('roll') || lower === 'rno' || lower === 'no') {
-      rollNumberCol = idx;
+    if (!lower || isSerialNumberHeader(lower)) {
+      return;
+    }
+    if (lower.includes('reg') || lower.includes('usn') || lower.includes('enroll')) {
+      if (registerNumberCol === null) registerNumberCol = idx;
+    } else if (lower.includes('roll') || lower === 'rno') {
+      if (explicitRollCol === null) explicitRollCol = idx;
     } else if (lower.includes('name') || lower.includes('student') || lower.includes('candidate')) {
-      fullNameCol = idx;
-    } else if (lower.includes('reg') || lower.includes('usn') || lower.includes('enroll')) {
-      registerNumberCol = idx;
+      if (fullNameCol === null) fullNameCol = idx;
     }
   });
 
-  if (fullNameCol === rollNumberCol && headers.length > 1) {
-    fullNameCol = rollNumberCol === 0 ? 1 : 0;
+  const rollNumberCol: number | null =
+    explicitRollCol !== null ? explicitRollCol : registerNumberCol !== null ? null : 0;
+
+  if (fullNameCol === null) {
+    const taken = new Set<number>();
+    if (rollNumberCol !== null) taken.add(rollNumberCol);
+    if (registerNumberCol !== null) taken.add(registerNumberCol);
+    const firstAvailable = headers.findIndex((h, idx) => {
+      const lower = h.toLowerCase().replace(/[^a-z0-9]/g, '');
+      return !taken.has(idx) && !isSerialNumberHeader(lower);
+    });
+    fullNameCol = firstAvailable >= 0 ? firstAvailable : headers.length > 1 ? 1 : 0;
   }
 
   return { rollNumberCol, fullNameCol, registerNumberCol };
+}
+
+export function guessMappingForRows(rows: readonly string[][], hasHeader: boolean): ColumnMapping {
+  if (hasHeader && rows[0]) {
+    return guessColumnMapping(rows[0]);
+  }
+  const sampleRows = rows.slice(0, 12).filter((r) => r.some((c) => c.trim().length > 0));
+  const maxCols = sampleRows.reduce((m, r) => Math.max(m, r.length), 0);
+  if (sampleRows.length > 0 && maxCols >= 2) {
+    const col0Vals = sampleRows.map((r) => (r[0] ?? '').trim()).filter(Boolean);
+    const regLikeCount = col0Vals.filter((v) => looksLikeFullRegisterNumber(v)).length;
+    if (col0Vals.length > 0 && regLikeCount / col0Vals.length >= 0.6) {
+      return { rollNumberCol: null, fullNameCol: 1, registerNumberCol: 0 };
+    }
+  }
+  return {
+    rollNumberCol: 0,
+    fullNameCol: maxCols > 1 ? 1 : 0,
+    registerNumberCol: maxCols >= 3 ? 2 : null,
+  };
 }
 
 export function validateImportRows(
@@ -156,6 +210,7 @@ export function validateImportRows(
   mapping: ColumnMapping,
   hasHeader: boolean,
   existingRollNumbers: readonly string[],
+  options?: ValidateImportOptions,
 ): ImportValidationResult {
   const dataRows = hasHeader ? rows.slice(1) : rows;
   const existingSet = new Set(existingRollNumbers.map(normalizeRollKey));
@@ -166,26 +221,88 @@ export function validateImportRows(
   const duplicateInFileRows: ParsedImportRow[] = [];
   const existingRosterConflicts: ParsedImportRow[] = [];
 
-  dataRows.forEach((cols, idx) => {
-    const rowIndex = hasHeader ? idx + 2 : idx + 1;
-    // Skip completely blank rows in spreadsheets
-    if (cols.every((c) => c.trim().length === 0)) {
-      return;
+  // Collect register numbers across non-empty rows for batch-aware pattern extraction
+  const nonEmptyEntries = dataRows
+    .map((cols, idx) => ({
+      cols,
+      rowIndex: hasHeader ? idx + 2 : idx + 1,
+    }))
+    .filter(({ cols }) => cols.some((c) => c.trim().length > 0));
+
+  const candidateRegNumbers = nonEmptyEntries.map(({ cols }) => {
+    const explicitReg =
+      mapping.registerNumberCol !== null ? (cols[mapping.registerNumberCol] ?? '').trim() : '';
+    if (explicitReg) return explicitReg;
+    if (mapping.rollNumberCol !== null) {
+      const rollCell = (cols[mapping.rollNumberCol] ?? '').trim();
+      if (looksLikeFullRegisterNumber(rollCell, options)) return rollCell;
+    }
+    return '';
+  });
+
+  const batchExtracted = extractRollNumbersForBatch(candidateRegNumbers, options);
+
+  nonEmptyEntries.forEach(({ cols, rowIndex }, entryIdx) => {
+    const fullName = (cols[mapping.fullNameCol] ?? '').trim();
+    const explicitReg =
+      mapping.registerNumberCol !== null ? (cols[mapping.registerNumberCol] ?? '').trim() : '';
+    const rawRollCell =
+      mapping.rollNumberCol !== null ? (cols[mapping.rollNumberCol] ?? '').trim() : '';
+
+    const extracted = batchExtracted[entryIdx];
+    const overrideRoll = options?.rollOverrides?.[rowIndex]?.trim() ?? '';
+
+    let registerNumber: string | null = explicitReg.length > 0 ? explicitReg : null;
+    let rollNumber = '';
+    let derivedFromRegister = false;
+    let extractionAmbiguous = false;
+    let extractionError: string | null = null;
+
+    if (overrideRoll) {
+      rollNumber = overrideRoll;
+      if (!registerNumber && rawRollCell && looksLikeFullRegisterNumber(rawRollCell, options)) {
+        registerNumber = rawRollCell;
+      }
+      derivedFromRegister = Boolean(registerNumber);
+    } else if (mapping.rollNumberCol === null) {
+      derivedFromRegister = true;
+      if (!registerNumber) {
+        extractionError = 'Missing register number';
+      } else if (extracted && extracted.recognized && extracted.rollNumber) {
+        rollNumber = extracted.rollNumber;
+      } else {
+        extractionAmbiguous = true;
+        extractionError =
+          extracted?.reason ?? `Could not extract roll number from "${registerNumber}". Enter manually.`;
+      }
+    } else if (
+      rawRollCell &&
+      (mapping.rollNumberCol === mapping.registerNumberCol ||
+        (!registerNumber && looksLikeFullRegisterNumber(rawRollCell, options)))
+    ) {
+      registerNumber = registerNumber ?? rawRollCell;
+      derivedFromRegister = true;
+      if (extracted && extracted.recognized && extracted.rollNumber) {
+        rollNumber = extracted.rollNumber;
+      } else {
+        extractionAmbiguous = true;
+        extractionError =
+          extracted?.reason ?? `Could not extract roll number from "${rawRollCell}". Enter manually.`;
+      }
+    } else {
+      rollNumber = rawRollCell;
     }
 
-    const rollNumber = (cols[mapping.rollNumberCol] ?? '').trim();
-    const fullName = (cols[mapping.fullNameCol] ?? '').trim();
-    const regRaw =
-      mapping.registerNumberCol !== null ? (cols[mapping.registerNumberCol] ?? '').trim() : '';
-    const registerNumber = regRaw.length > 0 ? regRaw : null;
-
-    if (!rollNumber || !fullName) {
+    if (!rollNumber || !fullName || extractionAmbiguous) {
       invalidRows.push({
         rowIndex,
         rollNumber,
         fullName,
         registerNumber,
-        error: !rollNumber ? 'Missing roll number' : 'Missing student name',
+        derivedFromRegister,
+        error:
+          extractionError ??
+          (!rollNumber ? 'Missing roll number' : 'Missing student name'),
       });
       return;
     }
@@ -198,6 +315,7 @@ export function validateImportRows(
         rollNumber,
         fullName,
         registerNumber,
+        derivedFromRegister,
         error: `Roll number "${rollNumber}" already exists in active roster`,
       });
       return;
@@ -209,6 +327,7 @@ export function validateImportRows(
         rollNumber,
         fullName,
         registerNumber,
+        derivedFromRegister,
         error: `Duplicate roll number "${rollNumber}" in import`,
       });
       return;
@@ -220,6 +339,7 @@ export function validateImportRows(
       rollNumber,
       fullName,
       registerNumber,
+      derivedFromRegister,
       error: null,
     });
   });
