@@ -2,6 +2,13 @@
 
 All notable changes to **Rollio — Attendance, simplified.** will be documented in this file.
 
+## [1.0.2] — 2026-12-04
+
+### Fixed
+- **Broader Register Format Extraction & Migration (`rollNumbers.ts`, `importer.ts`, `repository.ts`)**: Added support for 6+ digit college-code prefixes (`711725AM012`), degree prefixes (`U25AM012`), separator formats (`25-AM-012`, `25.AM.L01`), dept-first formats (`AM25012`, `AM25L01`), and long fixed-width purely-numeric university register lists (`717725243001..717725243065`).
+- **Spacious Non-Congested Attendance Grid (`AttendancePage.tsx`, `RollNumberTile.tsx`)**: Adjusted responsive column density (`5` columns on phones, `3` when showing student names) with larger padding/gaps and adaptive font scaling.
+- **Rate-Limit-Free Software Update Checking (`AppUpdatePlugin.java`, `updateService.ts`)**: Queries GitHub Release CDN `update.json` directly on Android without consuming `api.github.com` 60/hr quota, plus adds `If-None-Match` ETag support and `raw.githubusercontent.com` CDN fallback when the REST API rate limits.
+
 ## [1.0.1] — 2026-12-03
 
 ### Fixed

@@ -235,7 +235,9 @@ export function validateImportRows(
     if (explicitReg) return explicitReg;
     if (mapping.rollNumberCol !== null) {
       const rollCell = (cols[mapping.rollNumberCol] ?? '').trim();
-      if (looksLikeFullRegisterNumber(rollCell, options)) return rollCell;
+      if (looksLikeFullRegisterNumber(rollCell, options) || /^\d{8,16}$/.test(rollCell)) {
+        return rollCell;
+      }
     }
     return '';
   });
@@ -260,7 +262,11 @@ export function validateImportRows(
 
     if (overrideRoll) {
       rollNumber = overrideRoll;
-      if (!registerNumber && rawRollCell && looksLikeFullRegisterNumber(rawRollCell, options)) {
+      if (
+        !registerNumber &&
+        rawRollCell &&
+        (looksLikeFullRegisterNumber(rawRollCell, options) || Boolean(extracted?.recognized))
+      ) {
         registerNumber = rawRollCell;
       }
       derivedFromRegister = Boolean(registerNumber);
@@ -278,7 +284,8 @@ export function validateImportRows(
     } else if (
       rawRollCell &&
       (mapping.rollNumberCol === mapping.registerNumberCol ||
-        (!registerNumber && looksLikeFullRegisterNumber(rawRollCell, options)))
+        (!registerNumber &&
+          (looksLikeFullRegisterNumber(rawRollCell, options) || Boolean(extracted?.recognized))))
     ) {
       registerNumber = registerNumber ?? rawRollCell;
       derivedFromRegister = true;

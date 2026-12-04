@@ -94,8 +94,16 @@ function mergeUnresolvedTokens(resolvedText: string, extraTokens: readonly strin
 export const AttendancePage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { ownerId, preferences, classes, classesLoaded, updatePrefs, triggerSync, showToast } =
-    useRollio();
+  const {
+    ownerId,
+    preferences,
+    classes,
+    classesLoaded,
+    rollMigrationConflicts,
+    updatePrefs,
+    triggerSync,
+    showToast,
+  } = useRollio();
 
   const urlMode = searchParams.get('mode') as EntryMode | null;
   const urlClassId = searchParams.get('classId');
@@ -1322,10 +1330,26 @@ export const AttendancePage: React.FC = () => {
             </div>
           ) : (
             <>
+              {rollMigrationConflicts.some((c) => c.classId === selectedClassId) && (
+                <div className="rounded-xl border border-[var(--state-od-border)] bg-[var(--state-od-bg)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[var(--state-od-text)]">
+                  <span>Some roll numbers need manual review (duplicate or custom register format).</span>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/classes/${selectedClassId}`)}
+                    className="min-h-[32px] px-2.5 rounded-lg bg-[var(--rollio-forest)] text-white font-semibold shrink-0"
+                  >
+                    Fix Rolls
+                  </button>
+                </div>
+              )}
               <div
                 data-testid="roll-grid"
-                className={`grid grid-cols-5 min-[360px]:grid-cols-6 min-[410px]:grid-cols-7 md:grid-cols-7 lg:grid-cols-8 ${
-                  preferences.gridDensity === 'compact' ? 'gap-1 sm:gap-1.5' : 'gap-1.5 sm:gap-2'
+                className={`grid ${
+                  preferences.showNamesInGrid
+                    ? 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2.5'
+                    : preferences.gridDensity === 'compact'
+                      ? 'grid-cols-5 sm:grid-cols-6 md:grid-cols-8 gap-2'
+                      : 'grid-cols-5 sm:grid-cols-6 md:grid-cols-7 lg:grid-cols-8 gap-2.5 sm:gap-3'
                 }`}
               >
                 {filteredRoster.map((student) => (

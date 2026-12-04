@@ -12,6 +12,8 @@ export const APP_VERSION_INFO = {
   minAndroidVersion: versionMeta.minAndroidVersion,
   githubReleasesPage: `https://github.com/${versionMeta.githubRepo}/releases`,
   githubLatestApiUrl: `https://api.github.com/repos/${versionMeta.githubRepo}/releases/latest`,
+  githubLatestUpdateJsonUrl: `https://github.com/${versionMeta.githubRepo}/releases/latest/download/update.json`,
+  githubRawVersionUrl: `https://raw.githubusercontent.com/${versionMeta.githubRepo}/main/version.json`,
 } as const;
 
 export interface InstalledAppIdentity {

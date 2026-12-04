@@ -50,6 +50,14 @@ describe('Register number to short roll number extraction & migration', () => {
       [' 25aml01 ', 'L01', true],
       ['24AIML007', '7', false],
       ['24AIMLL02', 'L02', true],
+      ['711725AM012', '12', false],
+      ['711725AML01', 'L01', true],
+      ['U25AM009', '9', false],
+      ['U25AML03', 'L03', true],
+      ['25-AM-012', '12', false],
+      ['25.AM.L02', 'L02', true],
+      ['AM25014', '14', false],
+      ['AM25L01', 'L01', true],
     ];
 
     for (const [reg, expectedRoll, expectedLat] of cases) {
@@ -164,6 +172,13 @@ describe('Register number to short roll number extraction & migration', () => {
       '25BTL01',
     ]);
     expect(batchLDept.map((b) => b.rollNumber)).toEqual(['1', '2', '3', '4', '5', 'L01']);
+
+    // Long purely-numeric university register codes share common >= 5-digit prefix
+    const numericUniRegs = Array.from({ length: 12 }, (_, i) => `717725243${String(i + 1).padStart(3, '0')}`);
+    const numericExtracted = extractRollNumbersForBatch(numericUniRegs);
+    expect(numericExtracted.map((r) => r.rollNumber)).toEqual(
+      Array.from({ length: 12 }, (_, i) => String(i + 1)),
+    );
   });
 
   it('migrates an existing 65-student class idempotently without losing IDs, names, register numbers, history, or drafts', async () => {

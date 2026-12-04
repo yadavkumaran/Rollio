@@ -258,4 +258,36 @@ describe('GitHub Releases update service', () => {
     expect(timeoutRes.status).toBe('error');
     expect(timeoutRes.errorMessage).toContain('timed out');
   });
+
+  it('falls back to rate-limit-free raw version CDN cleanly when GitHub API returns 403/429', async () => {
+    const cdnFallbackMock = vi.fn(async (url: string) => {
+      if (url.includes('api.github.com')) {
+        return new Response('API rate limit exceeded', { status: 403 });
+      }
+      if (url.includes('raw.githubusercontent.com')) {
+        return new Response(
+          JSON.stringify({
+            version: '1.0.2',
+            versionCode: 3,
+            applicationId: 'com.rollio.attendance',
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('Not found', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const res = await checkForAppUpdates({
+      force: true,
+      fetchFn: cdnFallbackMock,
+      installedOverride: {
+        version: '1.0.2',
+        versionCode: 3,
+        applicationId: 'com.rollio.attendance',
+        platform: 'android',
+      },
+    });
+    expect(res.status).toBe('up-to-date');
+    expect(res.errorMessage).toBeNull();
+  });
 });

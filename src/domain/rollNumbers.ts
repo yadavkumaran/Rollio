@@ -225,8 +225,11 @@ export function extractRollNumberFromRegister(
     };
   }
 
-  // Separator-delimited lateral entry (e.g. "25AM-L01", "25CS/L02", "24AIML-L01")
-  const sepLateralMatch = /^\d{2,4}[-/_]?[A-Za-z]{1,8}[-/_]([Ll])(\d{1,3})$/.exec(registerNumber);
+  // Normalize multi-separator institutional forms like "25-AM-012", "25.AM.L01", "7117 25 AM 012"
+  const sepLateralMatch =
+    /^(?:[A-Za-z]{0,3}\d{2,8}|[A-Za-z]{1,8}\d{2,4})(?:[-/._\s]+[A-Za-z]{1,8})*[-/._\s]+([Ll])(\d{1,3})$/.exec(
+      registerNumber,
+    );
   if (sepLateralMatch && sepLateralMatch[2]) {
     const formatted = formatLateralRollSuffix(sepLateralMatch[2]);
     if (!formatted) {
@@ -248,8 +251,10 @@ export function extractRollNumberFromRegister(
     };
   }
 
-  // Separator-delimited regular entry (e.g. "25AM-012", "25CSE/005")
-  const sepRegularMatch = /^\d{2,4}[-/_]?[A-Za-z]{1,8}[-/_](\d{1,4})$/.exec(registerNumber);
+  const sepRegularMatch =
+    /^(?:[A-Za-z]{0,3}\d{2,8}|[A-Za-z]{1,8}\d{2,4})(?:[-/._\s]+[A-Za-z]{1,8})+[-/._\s]+(\d{1,4})$/.exec(
+      registerNumber,
+    );
   if (sepRegularMatch && sepRegularMatch[1]) {
     const formatted = formatNumericRollSuffix(sepRegularMatch[1]);
     if (!formatted) {
@@ -271,8 +276,54 @@ export function extractRollNumberFromRegister(
     };
   }
 
-  // Standard compact institutional register: e.g. 25AM001, 25AML01, 24AIML001, 24AIMLL01
-  const compactMatch = /^(\d{2,4})([A-Za-z]{1,8})(\d{1,4})$/.exec(registerNumber);
+  // Dept-first + batch + lateral/roll (e.g. "AM25L01", "AM25001", "CS24L02", "AIML25012")
+  const deptFirstLateralMatch = /^([A-Za-z]{1,8})(\d{2,4})([Ll])(\d{1,3})$/.exec(registerNumber);
+  if (deptFirstLateralMatch && deptFirstLateralMatch[4]) {
+    const formatted = formatLateralRollSuffix(deptFirstLateralMatch[4]);
+    if (!formatted) {
+      return {
+        registerNumber,
+        rollNumber: '',
+        isLateral: false,
+        recognized: false,
+        ambiguous: true,
+        reason: 'Lateral roll number cannot be zero.',
+      };
+    }
+    return {
+      registerNumber,
+      rollNumber: formatted,
+      isLateral: true,
+      recognized: true,
+      ambiguous: false,
+    };
+  }
+
+  const deptFirstRegularMatch = /^([A-Za-z]{2,8})(\d{2})(\d{3,4})$/.exec(registerNumber);
+  if (deptFirstRegularMatch && deptFirstRegularMatch[3]) {
+    const formatted = formatNumericRollSuffix(deptFirstRegularMatch[3]);
+    if (!formatted) {
+      return {
+        registerNumber,
+        rollNumber: '',
+        isLateral: false,
+        recognized: false,
+        ambiguous: true,
+        reason: 'Roll number suffix cannot be zero.',
+      };
+    }
+    return {
+      registerNumber,
+      rollNumber: formatted,
+      isLateral: false,
+      recognized: true,
+      ambiguous: false,
+    };
+  }
+
+  // Standard compact institutional register:
+  // e.g. 25AM001, 25AML01, 24AIML001, 24AIMLL01, 711725AM012, U25AM012, 711725AML01
+  const compactMatch = /^([A-Za-z]{0,3}\d{2,8})([A-Za-z]{1,8})(\d{1,4})$/.exec(registerNumber);
   if (compactMatch && compactMatch[2] && compactMatch[3]) {
     const lettersUpper = compactMatch[2].toUpperCase();
     const digits = compactMatch[3];
@@ -334,7 +385,8 @@ export function extractRollNumberFromRegister(
 
 /**
  * Batch-aware extraction that inspects all register numbers in a class/import
- * so custom department codes ending in "L" (e.g. 25BTLL01 vs 25BTL001) resolve accurately.
+ * so custom department codes ending in "L" (e.g. 25BTLL01 vs 25BTL001) and
+ * long purely-numeric university register codes (e.g. 717725243001..717725243065) resolve cleanly.
  */
 export function extractRollNumbersForBatch(
   registerNumbers: readonly string[],
@@ -345,15 +397,19 @@ export function extractRollNumbersForBatch(
   }
 
   const prefixCounts = new Map<string, number>();
+  const numericRegs: string[] = [];
   for (const reg of registerNumbers) {
-    const m = /^(\d{2,4}[A-Za-z]{1,8})(\d{1,4})$/.exec(reg.trim());
+    const trimmed = reg.trim();
+    const m = /^([A-Za-z]{0,3}\d{2,8}[A-Za-z]{1,8})(\d{1,4})$/.exec(trimmed);
     if (m && m[1]) {
       const p = m[1].toUpperCase();
       prefixCounts.set(p, (prefixCounts.get(p) ?? 0) + 1);
+    } else if (/^\d{8,16}$/.test(trimmed)) {
+      numericRegs.push(trimmed);
     }
   }
 
-  // If `<stem>L` itself occurs alongside `<stem>LL` OR `<stem>L` has >= 5 regular 3-digit entries without `<stem>`,
+  // If `<stem>L` itself occurs alongside `<stem>LL` OR `<stem>L` has >= 5 regular entries without `<stem>`,
   // treat `<stem>L` as a regular department stem (even for unfamiliar departments ending in 'L').
   const regularLStems = new Set<string>();
   for (const [prefix, count] of prefixCounts.entries()) {
@@ -368,9 +424,35 @@ export function extractRollNumbersForBatch(
     }
   }
 
+  // Detect purely numeric fixed-length batch university register numbers (e.g. 717725243001..717725243065)
+  let sharedNumericPrefixLen: number | null = null;
+  if (numericRegs.length >= 5) {
+    const firstLen = numericRegs[0]!.length;
+    if (numericRegs.every((r) => r.length === firstLen)) {
+      let lcpLen = firstLen;
+      const base = numericRegs[0]!;
+      for (const r of numericRegs) {
+        let idx = 0;
+        while (idx < lcpLen && base[idx] === r[idx]) idx += 1;
+        lcpLen = idx;
+      }
+      // Strip up to 3 trailing roll digits (never stripping below a 5-digit shared college/dept prefix)
+      const tailLen = firstLen - lcpLen;
+      if (lcpLen >= 5 && tailLen >= 1 && tailLen <= 3) {
+        const allValidRolls = numericRegs.every((r) => {
+          const val = Number.parseInt(r.slice(lcpLen), 10);
+          return Number.isInteger(val) && val > 0 && val <= 999;
+        });
+        if (allValidRolls) {
+          sharedNumericPrefixLen = lcpLen;
+        }
+      }
+    }
+  }
+
   return registerNumbers.map((reg) => {
     const trimmed = reg.trim();
-    const m = /^(\d{2,4}[A-Za-z]{1,8})(\d{1,4})$/.exec(trimmed);
+    const m = /^([A-Za-z]{0,3}\d{2,8}[A-Za-z]{1,8})(\d{1,4})$/.exec(trimmed);
     if (m && m[1] && m[2]) {
       const upperPrefix = m[1].toUpperCase();
       if (regularLStems.has(upperPrefix)) {
@@ -391,6 +473,18 @@ export function extractRollNumbersForBatch(
               ambiguous: true,
               reason: 'Roll number suffix cannot be zero.',
             };
+      }
+    }
+    if (sharedNumericPrefixLen !== null && /^\d{8,16}$/.test(trimmed)) {
+      const formatted = formatNumericRollSuffix(trimmed.slice(sharedNumericPrefixLen));
+      if (formatted) {
+        return {
+          registerNumber: trimmed,
+          rollNumber: formatted,
+          isLateral: false,
+          recognized: true,
+          ambiguous: false,
+        };
       }
     }
     return extractRollNumberFromRegister(trimmed, options);

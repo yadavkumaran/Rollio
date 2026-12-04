@@ -16,12 +16,15 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HashSet;
 import java.util.Locale;
@@ -51,7 +54,8 @@ public class AppUpdatePlugin extends Plugin {
                 return lowerHost.equals("github.com")
                     || lowerHost.equals("objects.githubusercontent.com")
                     || lowerHost.equals("release-assets.githubusercontent.com")
-                    || lowerHost.equals("github-releases.githubusercontent.com");
+                    || lowerHost.equals("github-releases.githubusercontent.com")
+                    || lowerHost.equals("raw.githubusercontent.com");
             }
             boolean isDebuggable =
                 (getContext().getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
@@ -355,6 +359,82 @@ public class AppUpdatePlugin extends Plugin {
         } catch (Exception ex) {
             call.reject(ex.getMessage() != null ? ex.getMessage() : "Unable to launch Android installer.");
         }
+    }
+
+    @PluginMethod
+    public void fetchJsonUrl(PluginCall call) {
+        String rawUrl = call.getString("url");
+        if (rawUrl == null || !isApprovedUrl(rawUrl)) {
+            call.reject("Blocked unapproved update manifest URL.");
+            return;
+        }
+
+        executor.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                String currentUrl = rawUrl;
+                int redirects = 0;
+                while (true) {
+                    if (!isApprovedUrl(currentUrl)) {
+                        throw new SecurityException("Blocked redirect to unapproved host.");
+                    }
+                    URL parsed = new URL(currentUrl);
+                    conn = (HttpURLConnection) parsed.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(10_000);
+                    conn.setReadTimeout(10_000);
+                    conn.setRequestProperty("Accept", "application/json");
+                    conn.setRequestProperty("User-Agent", "Rollio-Android-Updater");
+
+                    int code = conn.getResponseCode();
+                    if (code == HttpURLConnection.HTTP_MOVED_PERM
+                        || code == HttpURLConnection.HTTP_MOVED_TEMP
+                        || code == 307
+                        || code == 308) {
+                        String location = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (location == null || redirects >= 5) {
+                            throw new IllegalStateException("Too many redirects while checking update metadata.");
+                        }
+                        currentUrl = new URL(parsed, location).toString();
+                        redirects++;
+                        continue;
+                    }
+
+                    InputStream stream = code >= 200 && code < 400
+                        ? conn.getInputStream()
+                        : conn.getErrorStream();
+                    StringBuilder sb = new StringBuilder();
+                    if (stream != null) {
+                        try (BufferedReader reader = new BufferedReader(
+                            new InputStreamReader(stream, StandardCharsets.UTF_8)
+                        )) {
+                            char[] buf = new char[4096];
+                            int n;
+                            int total = 0;
+                            while ((n = reader.read(buf)) > 0) {
+                                total += n;
+                                if (total > 512_000) {
+                                    throw new IllegalStateException("Manifest response exceeded safety limit.");
+                                }
+                                sb.append(buf, 0, n);
+                            }
+                        }
+                    }
+
+                    JSObject res = new JSObject();
+                    res.put("status", code);
+                    res.put("body", sb.toString());
+                    res.put("finalUrl", currentUrl);
+                    call.resolve(res);
+                    return;
+                }
+            } catch (Exception ex) {
+                call.reject(ex.getMessage() != null ? ex.getMessage() : "Unable to fetch update manifest.");
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
     }
 
     @PluginMethod

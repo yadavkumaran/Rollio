@@ -90,6 +90,15 @@ const RollNumberTileInner: React.FC<RollNumberTileProps> = ({
 
   const statusLabel =
     status === 'ABSENT' ? 'Absent' : status === 'ON_DUTY' ? 'On Duty' : 'Present';
+  const rollLen = student.rollNumber.trim().length;
+  const rollTextSizeClass =
+    rollLen >= 6
+      ? 'text-[11px]'
+      : rollLen >= 4
+        ? 'text-sm sm:text-[15px]'
+        : density === 'compact'
+          ? 'text-[15px]'
+          : 'text-base sm:text-[17px]';
 
   return (
     <button
@@ -110,14 +119,16 @@ const RollNumberTileInner: React.FC<RollNumberTileProps> = ({
       onClick={handleClick}
       onKeyDown={handleKeyDown}
       className={`roll-tile relative ${
-        density === 'compact' ? 'min-h-[44px] py-1' : 'min-h-[48px] sm:min-h-[52px] py-1.5'
-      } w-full rounded-xl border px-1 flex flex-col items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] ${stateClasses}`}
+        density === 'compact'
+          ? 'min-h-[46px] py-1.5 px-1.5 rounded-xl'
+          : 'min-h-[52px] sm:min-h-[56px] py-2 px-1.5 rounded-2xl'
+      } w-full border flex flex-col items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] ${stateClasses}`}
     >
       {/* Non-color status indicator */}
       {status === 'ABSENT' && (
         <span
           aria-hidden="true"
-          className="absolute top-1.5 right-2 text-[9px] font-bold leading-none uppercase tracking-tight opacity-85"
+          className="absolute top-1 right-1.5 text-[9px] font-bold leading-none uppercase tracking-tight opacity-85"
         >
           A
         </span>
@@ -125,16 +136,14 @@ const RollNumberTileInner: React.FC<RollNumberTileProps> = ({
       {status === 'ON_DUTY' && (
         <span
           aria-hidden="true"
-          className="absolute top-1.5 right-1.5 text-[9px] font-bold leading-none uppercase tracking-tight opacity-90"
+          className="absolute top-1 right-1.5 text-[9px] font-bold leading-none uppercase tracking-tight opacity-90"
         >
           OD
         </span>
       )}
 
       <span
-        className={`${
-          density === 'compact' ? 'text-[15px]' : 'text-base sm:text-[17px]'
-        } max-w-full px-0.5 truncate leading-none tabular-nums tracking-tight text-center`}
+        className={`${rollTextSizeClass} max-w-full px-0.5 truncate leading-none tabular-nums tracking-tight text-center`}
       >
         {student.rollNumber}
       </span>

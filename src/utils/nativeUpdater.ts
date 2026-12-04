@@ -19,6 +19,7 @@ interface AppUpdatePluginInterface {
     expectedSha256: string;
     expectedSizeBytes: number;
   }): Promise<{ installerOpened: boolean }>;
+  fetchJsonUrl(options: { url: string }): Promise<{ status: number; body: string; finalUrl: string }>;
   cleanupDownloadedUpdate(): Promise<void>;
   addListener(
     eventName: 'updateDownloadProgress',
@@ -76,4 +77,15 @@ export async function installVerifiedAndroidApk(params: {
 export async function cleanupAndroidUpdateCache(): Promise<void> {
   if (!isNativeAndroidUpdaterSupported()) return;
   await AppUpdate.cleanupDownloadedUpdate();
+}
+
+export async function fetchApprovedJsonAndroid(
+  url: string,
+): Promise<{ status: number; body: string; finalUrl: string } | null> {
+  if (!isNativeAndroidUpdaterSupported()) return null;
+  try {
+    return await AppUpdate.fetchJsonUrl({ url });
+  } catch {
+    return null;
+  }
 }

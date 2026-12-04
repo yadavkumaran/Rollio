@@ -1657,6 +1657,8 @@ export async function migrateRegisterNumbersToShortRolls(
       fullRegister: string;
     }[] = [];
 
+    const longNumericCount = classEnrollments.filter((e) => /^\d{8,16}$/.test(e.rollNumber.trim())).length;
+
     for (const enrollment of classEnrollments) {
       const student = studentMap.get(enrollment.studentId);
       if (!student) continue;
@@ -1668,10 +1670,12 @@ export async function migrateRegisterNumbersToShortRolls(
         Boolean(regTrimmed) &&
         normalizeRollKey(rollTrimmed) === normalizeRollKey(regTrimmed) &&
         !/^[Ll]?\d{1,4}$/.test(rollTrimmed);
+      const isBatchLongNumericReg = longNumericCount >= 5 && /^\d{8,16}$/.test(rollTrimmed);
       const isCandidate =
         looksLikeFullRegisterNumber(rollTrimmed, options) ||
         isCompoundNonShortIdentifier ||
-        isMatchingStoredReg;
+        isMatchingStoredReg ||
+        isBatchLongNumericReg;
 
       if (isCandidate) {
         candidates.push({
